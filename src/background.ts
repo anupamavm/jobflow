@@ -8,7 +8,11 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 		});
 	}
 
-	if (message.type === "JOB_NOT_FOUND") {
+	if (message.type === "JOB_NOT_FOUND_JSON_LD") {
 		console.log("JobFlow found no JSON-LD JobPosting:", pageUrl);
+	}
+
+	if (message.type === "JOB_NOT_FOUND_DOM") {
+		console.log("JobFlow found no job posting in DOM:", pageUrl);
 	}
 });
