@@ -237,3 +237,159 @@ select {
 .delete-button:hover {
 	text-decoration: underline;
 }
+
+.back-button {
+	margin-bottom: 10px;
+
+	padding: 0;
+
+	border: none;
+	background: transparent;
+
+	color: #475569;
+
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.header h1 {
+	margin: 0;
+}
+
+.job-card {
+	cursor: pointer;
+	transition: border-color 0.15s ease;
+}
+
+.job-card:hover {
+	border-color: #94a3b8;
+}
+
+.job-details {
+	padding: 20px;
+}
+
+.job-details h2 {
+	margin: 0;
+
+	font-size: 20px;
+}
+
+.detail-company {
+	margin: 5px 0 0;
+
+	font-size: 14px;
+	color: #475569;
+}
+
+.detail-location {
+	margin: 3px 0 0;
+
+	font-size: 12px;
+	color: #94a3b8;
+}
+
+.detail-section {
+	margin-top: 24px;
+}
+
+.detail-section h3 {
+	margin: 0 0 8px;
+
+	font-size: 13px;
+}
+
+.detail-section p {
+	margin: 5px 0;
+
+	font-size: 12px;
+	color: #64748b;
+}
+
+.detail-status-select {
+	width: 100%;
+
+	padding: 9px;
+
+	border: 1px solid #cbd5e1;
+	border-radius: 7px;
+
+	background: white;
+
+	font-size: 13px;
+}
+
+.timeline {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+
+	padding-left: 4px;
+}
+
+.timeline-item {
+	display: flex;
+	gap: 10px;
+}
+
+.timeline-dot {
+	flex-shrink: 0;
+
+	width: 9px;
+	height: 9px;
+
+	margin-top: 4px;
+
+	border-radius: 50%;
+
+	background: #2563eb;
+}
+
+.timeline-item strong {
+	font-size: 12px;
+}
+
+.timeline-item p {
+	margin: 3px 0;
+
+	font-size: 11px;
+}
+
+.timeline-item small {
+	font-size: 9px;
+	color: #94a3b8;
+}
+
+.open-job-button {
+	display: block;
+
+	margin-top: 24px;
+	padding: 10px;
+
+	border-radius: 7px;
+
+	background: #0f172a;
+	color: white;
+
+	text-align: center;
+	text-decoration: none;
+
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.detail-delete-button {
+	width: 100%;
+
+	margin-top: 10px;
+	padding: 9px;
+
+	border: 1px solid #fecaca;
+	border-radius: 7px;
+
+	background: white;
+	color: #dc2626;
+
+	font-size: 12px;
+	cursor: pointer;
+}

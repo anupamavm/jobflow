@@ -4,6 +4,7 @@ import { deleteJob, getJobs, saveJob, updateJob } from "./services/jobStorage";
 
 function App() {
 	const [jobs, setJobs] = useState<Job[]>([]);
+	const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
 
 	const [title, setTitle] = useState("");
 	const [company, setCompany] = useState("");
@@ -109,6 +110,116 @@ function App() {
 		);
 	}
 
+	if (selectedJobId) {
+		const selectedJob = jobs.find((job) => job.id === selectedJobId);
+
+		if (!selectedJob) {
+			return null;
+		}
+
+		return (
+			<main className="app">
+				<header className="header">
+					<button
+						type="button"
+						className="back-button"
+						onClick={() => setSelectedJobId(null)}>
+						← Back
+					</button>
+
+					<h1>Job Details</h1>
+				</header>
+
+				<section className="job-details">
+					<h2>{selectedJob.title}</h2>
+
+					<p className="detail-company">{selectedJob.company}</p>
+
+					{selectedJob.location && (
+						<p className="detail-location">{selectedJob.location}</p>
+					)}
+
+					<div className="detail-section">
+						<h3>Status</h3>
+
+						<select
+							className="detail-status-select"
+							value={selectedJob.status}
+							onChange={(event) =>
+								handleStatusChange(
+									selectedJob.id,
+									event.target.value as Job["status"],
+								)
+							}>
+							<option value="SAVED">Saved</option>
+							<option value="APPLIED">Applied</option>
+							<option value="APPLICATION_RECEIVED">Application Received</option>
+							<option value="SCREENING">Screening</option>
+							<option value="INTERVIEW">Interview</option>
+							<option value="TECHNICAL_INTERVIEW">Technical Interview</option>
+							<option value="OFFER">Offer</option>
+							<option value="REJECTED">Rejected</option>
+							<option value="WITHDRAWN">Withdrawn</option>
+						</select>
+					</div>
+
+					<div className="detail-section">
+						<h3>Application</h3>
+
+						<p>Saved: {new Date(selectedJob.dateSaved).toLocaleDateString()}</p>
+
+						{selectedJob.dateApplied && (
+							<p>
+								Applied:{" "}
+								{new Date(selectedJob.dateApplied).toLocaleDateString()}
+							</p>
+						)}
+					</div>
+
+					<div className="detail-section">
+						<h3>Status History</h3>
+
+						<div className="timeline">
+							{(selectedJob.statusHistory ?? []).map((entry, index) => (
+								<div
+									className="timeline-item"
+									key={index}>
+									<div className="timeline-dot" />
+
+									<div>
+										<strong>{entry.status.replaceAll("_", " ")}</strong>
+
+										<p>{new Date(entry.timestamp).toLocaleString()}</p>
+
+										<small>Source: {entry.source}</small>
+									</div>
+								</div>
+							))}
+						</div>
+					</div>
+
+					<a
+						className="open-job-button"
+						href={selectedJob.url}
+						target="_blank"
+						rel="noreferrer">
+						Open Job Posting
+					</a>
+
+					<button
+						type="button"
+						className="detail-delete-button"
+						onClick={async () => {
+							await handleDelete(selectedJob.id);
+							setSelectedJobId(null);
+						}}>
+						Delete Job
+					</button>
+				</section>
+			</main>
+		);
+	}
+
 	return (
 		<main className="app">
 			<header className="header">
@@ -186,7 +297,8 @@ function App() {
 						{jobs.map((job) => (
 							<article
 								className="job-card"
-								key={job.id}>
+								key={job.id}
+								onClick={() => setSelectedJobId(job.id)}>
 								<div>
 									<h3>{job.title}</h3>
 									<p className="company">{job.company}</p>
@@ -194,7 +306,9 @@ function App() {
 									{job.location && <p className="location">{job.location}</p>}
 								</div>
 
-								<div className="job-actions">
+								<div
+									className="job-actions"
+									onClick={(event) => event.stopPropagation()}>
 									<select
 										className="status-select"
 										value={job.status}
