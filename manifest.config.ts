@@ -9,6 +9,10 @@ export default defineManifest({
 		default_title: "JobFlow",
 		default_popup: "index.html",
 	},
+	background: {
+		service_worker: "src/background.ts",
+		type: "module",
+	},
 	permissions: ["storage"],
 	content_scripts: [
 		{

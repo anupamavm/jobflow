@@ -1,63 +1,14 @@
-function getJobTitle(): string {
-	const selectors = [
-		"h1",
-		'[data-testid="job-title"]',
-		'[class*="job-title"]',
-		'[class*="jobTitle"]',
-	];
+import { detectJobFromJsonLd } from "./detectors/jsonLdDetector";
 
-	for (const selector of selectors) {
-		const element = document.querySelector(selector);
+const result = detectJobFromJsonLd();
 
-		if (element?.textContent?.trim()) {
-			return element.textContent.trim();
-		}
-	}
-
-	return document.title;
+if (result) {
+	console.log("JobFlow JSON-LD detection:", result);
+	chrome.runtime.sendMessage({ type: "JOB_DETECTED", result });
+} else {
+	console.log("JobFlow: No JSON-LD JobPosting found.");
+	chrome.runtime.sendMessage({
+		type: "JOB_NOT_FOUND",
+		url: window.location.href,
+	});
 }
-
-function getCompany(): string {
-	const selectors = [
-		'[data-testid="company-name"]',
-		'[class*="company-name"]',
-		'[class*="companyName"]',
-	];
-
-	for (const selector of selectors) {
-		const element = document.querySelector(selector);
-
-		if (element?.textContent?.trim()) {
-			return element.textContent.trim();
-		}
-	}
-
-	return "";
-}
-
-function getLocation(): string {
-	const selectors = [
-		'[data-testid="job-location"]',
-		'[class*="job-location"]',
-		'[class*="jobLocation"]',
-	];
-
-	for (const selector of selectors) {
-		const element = document.querySelector(selector);
-
-		if (element?.textContent?.trim()) {
-			return element.textContent.trim();
-		}
-	}
-
-	return "";
-}
-
-const jobData = {
-	title: getJobTitle(),
-	company: getCompany(),
-	location: getLocation(),
-	url: window.location.href,
-};
-
-console.log("JobFlow detected job:", jobData);

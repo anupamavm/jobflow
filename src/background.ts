@@ -1,0 +1,14 @@
+chrome.runtime.onMessage.addListener((message, sender) => {
+	const pageUrl = sender.tab?.url ?? "unknown page";
+
+	if (message.type === "JOB_DETECTED") {
+		console.log("JobFlow detected a job posting:", {
+			pageUrl,
+			result: message.result,
+		});
+	}
+
+	if (message.type === "JOB_NOT_FOUND") {
+		console.log("JobFlow found no JSON-LD JobPosting:", pageUrl);
+	}
+});
