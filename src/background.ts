@@ -8,6 +8,13 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 		});
 	}
 
+	if (message.type === "JOB_DETECTION_NEEDS_AI") {
+		console.log("JobFlow detection needs Edge AI:", {
+			pageUrl,
+			result: message.result,
+		});
+	}
+
 	if (message.type === "JOB_NOT_FOUND_JSON_LD") {
 		console.log("JobFlow found no JSON-LD JobPosting:", pageUrl);
 	}
