@@ -5,7 +5,10 @@ import { logger } from "../utils/logger";
 import { detectJobFromJsonLd } from "./detectors/jsonLdDetector";
 import { detectJobFromMetadata } from "./detectors/metadataDetector";
 import { detectJobFromDom } from "./detectors/domDetector";
-import { decideDetection } from "./detectors/detectionDecision";
+import {
+	acceptWithoutAI,
+	decideDetection,
+} from "./detectors/detectionDecision";
 import { mergeDetectionResults } from "./detectors/mergeDetectionResults";
 import { EdgeAIExtractor } from "./extractors/edgeAIExtractor";
 import { BrowserAIProvider } from "./extractors/browserAIProvider";
@@ -48,9 +51,8 @@ function runRuleBasedDetectors(): JobDetectionResult[] {
 	return results;
 }
 
-async function runEdgeAI(
-	results: JobDetectionResult[],
-): Promise<JobDetectionResult | null> {
+// Returns the AI's own result, or null when the AI is unavailable or failed.
+async function runEdgeAI(): Promise<JobDetectionResult | null> {
 	if (!(await edgeAIExtractor.canRun())) {
 		logger.debug("Edge AI is not available.");
 		return null;
@@ -61,7 +63,7 @@ async function runEdgeAI(
 
 		logger.debug("Edge AI detection:", aiResult);
 
-		return mergeDetectionResults([...results, aiResult]);
+		return aiResult;
 	} catch (error) {
 		logger.warn("Edge AI extraction failed:", error);
 		return null;
@@ -87,10 +89,22 @@ async function detectJob(): Promise<JobDetectionResult | null> {
 	}
 
 	if (decision === "EDGE_AI") {
-		const finalResult = await runEdgeAI(results);
+		const aiResult = await runEdgeAI();
 
-		if (finalResult && decideDetection(finalResult) === "ACCEPT") {
-			return finalResult;
+		if (aiResult) {
+			if (!aiResult.isJobPosting) {
+				return null;
+			}
+
+			const finalResult = mergeDetectionResults([...results, aiResult]);
+
+			return decideDetection(finalResult) === "ACCEPT" ? finalResult : null;
+		}
+
+		// No AI verdict: fall back to the rule-based result.
+		if (acceptWithoutAI(merged)) {
+			logger.debug("Accepted without AI:", merged);
+			return merged;
 		}
 	}
 
