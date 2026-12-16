@@ -1,4 +1,6 @@
 import type { JobDetectionResult } from "../types/jobDetection";
+import type { ContentMessage } from "../types/messages";
+import { logger } from "../utils/logger";
 
 import { detectJobFromJsonLd } from "./detectors/jsonLdDetector";
 import { detectJobFromMetadata } from "./detectors/metadataDetector";
@@ -9,113 +11,149 @@ import { EdgeAIExtractor } from "./extractors/edgeAIExtractor";
 import { BrowserAIProvider } from "./extractors/browserAIProvider";
 import { extractPageContent } from "./extractors/pageContent";
 
+// Wait for client-rendered pages to settle before reading the DOM.
+const DETECTION_DELAY_MS = 1500;
+const URL_CHECK_INTERVAL_MS = 1000;
+
 const edgeAIExtractor = new EdgeAIExtractor(new BrowserAIProvider());
 
-function sendJobDetected(result: JobDetectionResult): void {
-	chrome.runtime.sendMessage({
-		type: "JOB_DETECTED",
-		result,
+function sendMessage(message: ContentMessage): void {
+	chrome.runtime.sendMessage(message).catch((error: unknown) => {
+		// Happens when the extension is reloaded while the page stays open.
+		logger.debug("Could not reach background:", error);
 	});
 }
 
-function sendNotFound(
-	type: "JOB_NOT_FOUND_JSON_LD" | "JOB_NOT_FOUND_DOM",
-): void {
-	chrome.runtime.sendMessage({
-		type,
-		url: window.location.href,
-	});
-}
+function runRuleBasedDetectors(): JobDetectionResult[] {
+	const detectors = [
+		detectJobFromJsonLd,
+		detectJobFromMetadata,
+		detectJobFromDom,
+	];
 
-async function detectJob(): Promise<void> {
 	const results: JobDetectionResult[] = [];
 
-	const jsonLdResult: JobDetectionResult | null = detectJobFromJsonLd();
+	for (const detect of detectors) {
+		try {
+			const result = detect();
 
-	if (jsonLdResult) {
-		console.log("JobFlow JSON-LD detection:", jsonLdResult);
-		results.push(jsonLdResult);
-	} else {
-		console.log("JobFlow: No JSON-LD JobPosting found.");
-		sendNotFound("JOB_NOT_FOUND_JSON_LD");
+			if (result) {
+				results.push(result);
+			}
+		} catch (error) {
+			logger.warn(`Detector ${detect.name} failed:`, error);
+		}
 	}
 
-	const metadataResult: JobDetectionResult | null = detectJobFromMetadata();
+	return results;
+}
 
-	if (metadataResult) {
-		console.log("JobFlow metadata detection:", metadataResult);
-		results.push(metadataResult);
+async function runEdgeAI(
+	results: JobDetectionResult[],
+): Promise<JobDetectionResult | null> {
+	if (!(await edgeAIExtractor.canRun())) {
+		logger.debug("Edge AI is not available.");
+		return null;
 	}
 
-	const domResult: JobDetectionResult | null = detectJobFromDom();
+	try {
+		const aiResult = await edgeAIExtractor.extract(extractPageContent());
 
-	if (domResult) {
-		console.log("JobFlow DOM detection:", domResult);
-		results.push(domResult);
-	} else {
-		console.log("JobFlow: No job detected in DOM.");
-		sendNotFound("JOB_NOT_FOUND_DOM");
+		logger.debug("Edge AI detection:", aiResult);
+
+		return mergeDetectionResults([...results, aiResult]);
+	} catch (error) {
+		logger.warn("Edge AI extraction failed:", error);
+		return null;
 	}
+}
+
+async function detectJob(): Promise<JobDetectionResult | null> {
+	const results = runRuleBasedDetectors();
+
+	logger.debug("Rule-based results:", results);
 
 	if (results.length === 0) {
-		return;
+		return null;
 	}
 
-	const mergedResult: JobDetectionResult = mergeDetectionResults(results);
+	const merged = mergeDetectionResults(results);
+	const decision = decideDetection(merged);
 
-	console.log("JobFlow merged detection:", mergedResult);
-
-	const decision = decideDetection(mergedResult);
-
-	console.log("JobFlow detection decision:", decision);
+	logger.debug("Merged detection:", merged, "decision:", decision);
 
 	if (decision === "ACCEPT") {
-		sendJobDetected(mergedResult);
-		return;
+		return merged;
 	}
 
 	if (decision === "EDGE_AI") {
-		console.log(
-			"JobFlow: Rule-based detection is uncertain. Checking Edge AI.",
-		);
+		const finalResult = await runEdgeAI(results);
 
-		const edgeAIAvailable = await edgeAIExtractor.canRun();
-
-		if (!edgeAIAvailable) {
-			console.log("JobFlow: Edge AI is not available.");
-			return;
+		if (finalResult && decideDetection(finalResult) === "ACCEPT") {
+			return finalResult;
 		}
+	}
 
-		console.log("JobFlow: Edge AI is available.");
+	return null;
+}
 
-		const pageContent = extractPageContent();
+let isDetecting = false;
+let pendingRun = false;
 
-		console.log("JobFlow: Sending page content to Edge AI.", {
-			url: pageContent.url,
-			title: pageContent.title,
-			textLength: pageContent.text.length,
-		});
-
-		const aiResult = await edgeAIExtractor.extract(pageContent);
-
-		console.log("JobFlow Edge AI detection:", aiResult);
-
-		const finalResult = mergeDetectionResults([...results, aiResult]);
-
-		console.log("JobFlow final detection after Edge AI:", finalResult);
-
-		const finalDecision = decideDetection(finalResult);
-
-		console.log("JobFlow final detection decision:", finalDecision);
-
-		if (finalDecision === "ACCEPT") {
-			sendJobDetected(finalResult);
-		}
-
+async function runDetection(): Promise<void> {
+	if (isDetecting) {
+		pendingRun = true;
 		return;
 	}
 
-	console.log("JobFlow: Detection rejected.");
+	isDetecting = true;
+
+	try {
+		const url = window.location.href;
+		const result = await detectJob();
+
+		// The page navigated while detection was running; the next run covers it.
+		if (url !== window.location.href) {
+			return;
+		}
+
+		if (result) {
+			sendMessage({ type: "JOB_DETECTED", result });
+		} else {
+			sendMessage({ type: "JOB_NOT_DETECTED", url });
+		}
+	} catch (error) {
+		logger.warn("Job detection failed:", error);
+	} finally {
+		isDetecting = false;
+
+		if (pendingRun) {
+			pendingRun = false;
+			scheduleDetection();
+		}
+	}
 }
 
-detectJob();
+let detectionTimer: number | undefined;
+
+function scheduleDetection(): void {
+	window.clearTimeout(detectionTimer);
+	detectionTimer = window.setTimeout(() => {
+		void runDetection();
+	}, DETECTION_DELAY_MS);
+}
+
+// Single-page job boards change the URL without reloading the page.
+function watchUrlChanges(): void {
+	let lastUrl = window.location.href;
+
+	window.setInterval(() => {
+		if (window.location.href !== lastUrl) {
+			lastUrl = window.location.href;
+			scheduleDetection();
+		}
+	}, URL_CHECK_INTERVAL_MS);
+}
+
+scheduleDetection();
+watchUrlChanges();

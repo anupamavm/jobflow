@@ -1,17 +1,31 @@
+type LanguageModelAvailability =
+	| "available"
+	| "downloadable"
+	| "downloading"
+	| "unavailable";
+
+interface LanguageModelCreateOptions {
+	initialPrompts?: { role: "system" | "user" | "assistant"; content: string }[];
+	expectedInputs?: { type: "text"; languages?: string[] }[];
+	expectedOutputs?: { type: "text"; languages?: string[] }[];
+}
+
+interface LanguageModelPromptOptions {
+	responseConstraint?: object;
+	signal?: AbortSignal;
+}
+
 interface LanguageModelSession {
-	prompt(input: string): Promise<string>;
+	prompt(input: string, options?: LanguageModelPromptOptions): Promise<string>;
 	destroy(): void;
 }
 
 interface LanguageModelStatic {
-	availability(): Promise<
-		"available" | "downloadable" | "downloading" | "unavailable"
-	>;
+	availability(
+		options?: LanguageModelCreateOptions,
+	): Promise<LanguageModelAvailability>;
 
-	create(options?: {
-		systemPrompt?: string;
-		expectedOutputLanguage?: string;
-	}): Promise<LanguageModelSession>;
+	create(options?: LanguageModelCreateOptions): Promise<LanguageModelSession>;
 }
 
 declare const LanguageModel: LanguageModelStatic;

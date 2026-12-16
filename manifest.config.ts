@@ -13,11 +13,12 @@ export default defineManifest({
 		service_worker: "src/background.ts",
 		type: "module",
 	},
-	permissions: ["storage"],
+	permissions: ["storage", "activeTab"],
 	content_scripts: [
 		{
 			matches: ["<all_urls>"],
 			js: ["src/content/jobDetector.ts"],
+			run_at: "document_idle",
 		},
 	],
 });

@@ -1,10 +1,110 @@
 import { useEffect, useState } from "react";
-import type { Job } from "./types/job";
-import { deleteJob, getJobs, saveJob, updateJob } from "./services/jobStorage";
+import type { Job, JobStatus } from "./types/job";
+import type { JobDetectionResult } from "./types/jobDetection";
+import { detectedJobKey, type DetectedJobRecord } from "./types/messages";
+import {
+	deleteJob,
+	getJobs,
+	normalizeJobUrl,
+	saveJob,
+	updateJob,
+} from "./services/jobStorage";
+
+const STATUS_OPTIONS: { value: JobStatus; label: string }[] = [
+	{ value: "SAVED", label: "Saved" },
+	{ value: "APPLIED", label: "Applied" },
+	{ value: "APPLICATION_RECEIVED", label: "Application Received" },
+	{ value: "SCREENING", label: "Screening" },
+	{ value: "INTERVIEW", label: "Interview" },
+	{ value: "TECHNICAL_INTERVIEW", label: "Technical Interview" },
+	{ value: "OFFER", label: "Offer" },
+	{ value: "REJECTED", label: "Rejected" },
+	{ value: "WITHDRAWN", label: "Withdrawn" },
+];
+
+const SOURCE_LABELS: Record<JobDetectionResult["source"], string> = {
+	JSON_LD: "structured data",
+	METADATA: "page metadata",
+	DOM: "page content",
+	SITE_ADAPTER: "site adapter",
+	EDGE_AI: "on-device AI",
+	CLOUD_AI: "cloud AI",
+};
+
+interface JobDraft {
+	title: string;
+	company: string;
+	url: string;
+	location?: string;
+	salary?: string;
+	description?: string;
+	source?: string;
+}
+
+function createJob(draft: JobDraft): Job {
+	const now = new Date().toISOString();
+
+	return {
+		id: crypto.randomUUID(),
+		...draft,
+		status: "SAVED",
+		statusHistory: [{ status: "SAVED", source: "USER", timestamp: now }],
+		dateSaved: now,
+		createdAt: now,
+		updatedAt: now,
+	};
+}
+
+interface ActiveTab {
+	url?: string;
+	detected?: DetectedJobRecord;
+}
+
+async function loadActiveTab(): Promise<ActiveTab> {
+	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+
+	if (tab?.id === undefined) {
+		return {};
+	}
+
+	const key = detectedJobKey(tab.id);
+	const stored = await chrome.storage.session.get(key);
+
+	return {
+		url: tab.url,
+		detected: stored[key] as DetectedJobRecord | undefined,
+	};
+}
+
+function StatusSelect({
+	value,
+	className,
+	onChange,
+}: {
+	value: JobStatus;
+	className: string;
+	onChange: (status: JobStatus) => void;
+}) {
+	return (
+		<select
+			className={className}
+			value={value}
+			onChange={(event) => onChange(event.target.value as JobStatus)}>
+			{STATUS_OPTIONS.map((option) => (
+				<option
+					key={option.value}
+					value={option.value}>
+					{option.label}
+				</option>
+			))}
+		</select>
+	);
+}
 
 function App() {
 	const [jobs, setJobs] = useState<Job[]>([]);
 	const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+	const [activeTab, setActiveTab] = useState<ActiveTab>({});
 
 	const [title, setTitle] = useState("");
 	const [company, setCompany] = useState("");
@@ -12,60 +112,102 @@ function App() {
 	const [location, setLocation] = useState("");
 
 	const [isSaving, setIsSaving] = useState(false);
+	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
-		async function loadJobs() {
-			const storedJobs = await getJobs();
-			setJobs(storedJobs);
+		async function load() {
+			try {
+				const [storedJobs, tab] = await Promise.all([
+					getJobs(),
+					loadActiveTab(),
+				]);
+
+				setJobs(storedJobs);
+				setActiveTab(tab);
+
+				if (tab.url?.startsWith("http")) {
+					setUrl(tab.url);
+				}
+			} catch (loadError) {
+				console.error("JobFlow: failed to load popup data", loadError);
+				setError("Could not load your jobs.");
+			}
 		}
 
-		loadJobs();
+		void load();
 	}, []);
+
+	const detected = activeTab.detected?.result;
+	const savedDetectedJob = detected
+		? jobs.find(
+				(job) => normalizeJobUrl(job.url) === normalizeJobUrl(detected.url),
+			)
+		: undefined;
+
+	async function persistJob(draft: JobDraft): Promise<Job | null> {
+		setIsSaving(true);
+		setError(null);
+
+		try {
+			const stored = await saveJob(createJob(draft));
+
+			setJobs((currentJobs) =>
+				currentJobs.some((job) => job.id === stored.id)
+					? currentJobs
+					: [...currentJobs, stored],
+			);
+
+			return stored;
+		} catch (saveError) {
+			console.error("JobFlow: failed to save job", saveError);
+			setError("Could not save the job.");
+			return null;
+		} finally {
+			setIsSaving(false);
+		}
+	}
 
 	async function handleSave() {
 		if (!title.trim() || !company.trim() || !url.trim()) {
 			return;
 		}
 
-		setIsSaving(true);
-
-		const now = new Date().toISOString();
-
-		const job: Job = {
-			id: crypto.randomUUID(),
-
+		const stored = await persistJob({
 			title: title.trim(),
 			company: company.trim(),
 			url: url.trim(),
-
 			location: location.trim() || undefined,
+			source: "MANUAL",
+		});
 
-			status: "SAVED",
+		if (stored) {
+			setTitle("");
+			setCompany("");
+			setLocation("");
+		}
+	}
 
-			statusHistory: [
-				{
-					status: "SAVED",
-					source: "USER",
-					timestamp: now,
-				},
-			],
+	async function handleSaveDetected(result: JobDetectionResult) {
+		if (!result.title || !result.company) {
+			return;
+		}
 
-			dateSaved: now,
+		await persistJob({
+			title: result.title,
+			company: result.company,
+			url: result.url,
+			location: result.location,
+			salary: result.salary,
+			description: result.description,
+			source: result.source,
+		});
+	}
 
-			createdAt: now,
-			updatedAt: now,
-		};
-
-		await saveJob(job);
-
-		setJobs((currentJobs) => [...currentJobs, job]);
-
-		setTitle("");
-		setCompany("");
-		setUrl("");
-		setLocation("");
-
-		setIsSaving(false);
+	function handleEditDetected(result: JobDetectionResult) {
+		setTitle(result.title ?? "");
+		setCompany(result.company ?? "");
+		setUrl(result.url);
+		setLocation(result.location ?? "");
 	}
 
 	async function handleDelete(jobId: string) {
@@ -74,7 +216,7 @@ function App() {
 		setJobs((currentJobs) => currentJobs.filter((job) => job.id !== jobId));
 	}
 
-	async function handleStatusChange(jobId: string, status: Job["status"]) {
+	async function handleStatusChange(jobId: string, status: JobStatus) {
 		const now = new Date().toISOString();
 
 		const currentJob = jobs.find((job) => job.id === jobId);
@@ -83,29 +225,23 @@ function App() {
 			return;
 		}
 
-		const historyEntry = {
+		const updates: Partial<Job> = {
 			status,
-			source: "USER" as const,
-			timestamp: now,
+			statusHistory: [
+				...currentJob.statusHistory,
+				{ status, source: "USER", timestamp: now },
+			],
 		};
 
-		const updatedHistory = [...currentJob.statusHistory, historyEntry];
+		if (status === "APPLIED" && !currentJob.dateApplied) {
+			updates.dateApplied = now;
+		}
 
-		await updateJob(jobId, {
-			status,
-			statusHistory: updatedHistory,
-		});
+		await updateJob(jobId, updates);
 
 		setJobs((currentJobs) =>
 			currentJobs.map((job) =>
-				job.id === jobId
-					? {
-							...job,
-							status,
-							statusHistory: updatedHistory,
-							updatedAt: now,
-						}
-					: job,
+				job.id === jobId ? { ...job, ...updates, updatedAt: now } : job,
 			),
 		);
 	}
@@ -139,29 +275,26 @@ function App() {
 						<p className="detail-location">{selectedJob.location}</p>
 					)}
 
+					{selectedJob.salary && (
+						<p className="detail-location">{selectedJob.salary}</p>
+					)}
+
 					<div className="detail-section">
 						<h3>Status</h3>
 
-						<select
+						<StatusSelect
 							className="detail-status-select"
 							value={selectedJob.status}
-							onChange={(event) =>
-								handleStatusChange(
-									selectedJob.id,
-									event.target.value as Job["status"],
-								)
-							}>
-							<option value="SAVED">Saved</option>
-							<option value="APPLIED">Applied</option>
-							<option value="APPLICATION_RECEIVED">Application Received</option>
-							<option value="SCREENING">Screening</option>
-							<option value="INTERVIEW">Interview</option>
-							<option value="TECHNICAL_INTERVIEW">Technical Interview</option>
-							<option value="OFFER">Offer</option>
-							<option value="REJECTED">Rejected</option>
-							<option value="WITHDRAWN">Withdrawn</option>
-						</select>
+							onChange={(status) => handleStatusChange(selectedJob.id, status)}
+						/>
 					</div>
+
+					{selectedJob.description && (
+						<div className="detail-section">
+							<h3>Description</h3>
+							<p className="detail-description">{selectedJob.description}</p>
+						</div>
+					)}
 
 					<div className="detail-section">
 						<h3>Application</h3>
@@ -228,6 +361,59 @@ function App() {
 					<p>Track your job applications</p>
 				</div>
 			</header>
+
+			{error && <p className="error-banner">{error}</p>}
+
+			{detected && (
+				<section className="detected-section">
+					<div className="detected-card">
+						<p className="detected-label">
+							Job detected on this page
+							<span>
+								{SOURCE_LABELS[detected.source]} ·{" "}
+								{Math.round(detected.confidence * 100)}%
+							</span>
+						</p>
+
+						<h3>{detected.title ?? "Untitled position"}</h3>
+						<p className="company">{detected.company ?? "Unknown company"}</p>
+
+						{(detected.location || detected.salary) && (
+							<p className="location">
+								{[detected.location, detected.salary]
+									.filter(Boolean)
+									.join(" · ")}
+							</p>
+						)}
+
+						{savedDetectedJob ? (
+							<button
+								type="button"
+								className="detected-primary"
+								onClick={() => setSelectedJobId(savedDetectedJob.id)}>
+								Already saved · View
+							</button>
+						) : (
+							<div className="detected-actions">
+								<button
+									type="button"
+									className="detected-primary"
+									disabled={isSaving || !detected.title || !detected.company}
+									onClick={() => handleSaveDetected(detected)}>
+									Save this job
+								</button>
+
+								<button
+									type="button"
+									className="detected-secondary"
+									onClick={() => handleEditDetected(detected)}>
+									Edit first
+								</button>
+							</div>
+						)}
+					</div>
+				</section>
+			)}
 
 			<section className="form-section">
 				<h2>Save a job</h2>
@@ -309,29 +495,11 @@ function App() {
 								<div
 									className="job-actions"
 									onClick={(event) => event.stopPropagation()}>
-									<select
+									<StatusSelect
 										className="status-select"
 										value={job.status}
-										onChange={(event) =>
-											handleStatusChange(
-												job.id,
-												event.target.value as Job["status"],
-											)
-										}>
-										<option value="SAVED">Saved</option>
-										<option value="APPLIED">Applied</option>
-										<option value="APPLICATION_RECEIVED">
-											Application Received
-										</option>
-										<option value="SCREENING">Screening</option>
-										<option value="INTERVIEW">Interview</option>
-										<option value="TECHNICAL_INTERVIEW">
-											Technical Interview
-										</option>
-										<option value="OFFER">Offer</option>
-										<option value="REJECTED">Rejected</option>
-										<option value="WITHDRAWN">Withdrawn</option>
-									</select>
+										onChange={(status) => handleStatusChange(job.id, status)}
+									/>
 
 									<button
 										type="button"

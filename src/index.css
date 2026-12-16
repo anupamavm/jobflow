@@ -393,3 +393,91 @@ select {
 	font-size: 12px;
 	cursor: pointer;
 }
+
+.error-banner {
+	margin: 12px 20px 0;
+	padding: 8px 12px;
+	border-radius: 7px;
+	background: #fef2f2;
+	color: #b91c1c;
+	font-size: 12px;
+}
+
+.detected-section {
+	padding: 20px 20px 0;
+}
+
+.detected-card {
+	padding: 14px;
+	border: 1px solid #bbf7d0;
+	border-radius: 10px;
+	background: #f0fdf4;
+}
+
+.detected-label {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	margin: 0 0 8px;
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	color: #15803d;
+}
+
+.detected-label span {
+	font-weight: 500;
+	text-transform: none;
+	letter-spacing: 0;
+	color: #4d7c0f;
+}
+
+.detected-card h3 {
+	margin: 0;
+	font-size: 15px;
+}
+
+.detected-card p.company,
+.detected-card p.location {
+	margin: 3px 0 0;
+	font-size: 13px;
+	color: #475569;
+}
+
+.detected-actions {
+	display: flex;
+	gap: 8px;
+}
+
+.detected-primary,
+.detected-secondary {
+	margin-top: 12px;
+	padding: 8px 12px;
+	border-radius: 7px;
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.detected-primary {
+	flex: 1;
+	border: none;
+	background: #15803d;
+	color: white;
+}
+
+.detected-primary:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.detected-secondary {
+	border: 1px solid #86efac;
+	background: white;
+	color: #15803d;
+}
+
+.detail-description {
+	white-space: pre-line;
+}

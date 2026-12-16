@@ -1,75 +1,64 @@
-# React + TypeScript + Vite
+# JobFlow
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A Chrome extension (Manifest V3) that detects job postings as you browse and tracks your applications.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Automatic job detection** on any page, using a layered pipeline:
+  1. JSON-LD `JobPosting` structured data
+  2. Page metadata (Open Graph, meta tags)
+  3. DOM heuristics
+  4. Chrome's on-device AI (Prompt API), only when the rules are uncertain
+- A **"JOB" badge** on the toolbar icon when the current tab is a job posting
+- **One-click save** of the detected job from the popup, or edit it before saving
+- **Application tracking**: statuses, status history and applied date
+- Duplicate protection: the same posting URL is only saved once
+- Re-detection on single-page job boards that change URL without reloading
 
-## React Compiler
+## How detection works
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Each detector returns a result with a confidence score. Results are merged
+(an agreement bonus applies when several sources agree), then:
 
-## Expanding the ESLint configuration
+| Confidence  | Decision                        |
+| ----------- | ------------------------------- |
+| ≥ 0.8       | Accepted                        |
+| 0.4 – 0.8   | Checked with on-device AI       |
+| < 0.4       | Rejected                        |
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+The background worker keeps the latest detection per tab in
+`chrome.storage.session`; saved jobs live in `chrome.storage.local`.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Development
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+npm install
+npm run dev     # dev build with HMR
+npm run build   # production build in dist/
+npm run lint
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Load the extension in Chrome: open `chrome://extensions`, enable
+**Developer mode**, click **Load unpacked** and select the `dist` folder.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+Debug logging from the content script is enabled in dev builds only.
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+### On-device AI
 
+The AI step uses Chrome's built-in `LanguageModel` (Gemini Nano). It runs only
+when the model is already downloaded; otherwise detection falls back to the
+rule-based result.
+
+## Project layout
+
+```
+src/
+  background.ts             service worker: per-tab detection state + badge
+  App.tsx                   popup UI
+  content/
+    jobDetector.ts          content script entry
+    detectors/              JSON-LD, metadata, DOM detectors + merge/decision
+    extractors/             page text extraction and on-device AI provider
+  services/jobStorage.ts    saved jobs (chrome.storage.local)
+  types/                    shared types and message contracts
 ```
